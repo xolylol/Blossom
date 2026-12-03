@@ -2,7 +2,7 @@
 --[[
 	Blossom UI Library (single file)
 
-	local Blossom = loadstring(readfile("Blossom.luau"))()      -- executor
+	local Blossom = loadstring(readfile("Blossom.luau"))()      -- executor (loader script only)
 	local Blossom = require(path.to.Blossom)                    -- Studio
 
 	local Window = Blossom.new({ Title = "Blossom", Script = "blossom.lua", Build = "operation one" })
@@ -23,7 +23,7 @@
 	            (also Blossom.Toggles / Blossom.Options), object:OnChanged(fn), object:SetValue(v), Window:OnUnload(fn).
 
 	Icons:      Lucide icon names from lucide.dev/icons: Icon = "target", "bot", "settings", "swords".
-	            Downloaded from GitHub on first use and cached in Blossom/icons. Blossom.AddIcon(name, svg) adds your own.
+	            Downloaded from GitHub (Lucide) on first use and cached in <root>/assets/icons. Blossom.AddIcon(name, svg) adds your own.
 	            Blossom.new options: IconBase (another URL folder with <name>.svg), IconStroke (default 2).
 
 	Hotkey list: lists every bind (also unassigned ones). Blossom.new options HotkeyOnlyAssigned = true (hide binds without a key)
@@ -39,6 +39,31 @@ local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local HttpService = game:GetService("HttpService")
+-- File / network access goes through this one table. By default it points at the executor functions, so Lucide icons,
+-- the logo, configs and themes work. To switch a feature off, set the entry to nil before Blossom.new, e.g.
+-- Blossom.FS.writefile = nil (no disk writes) or Blossom.FS.httpget = nil (no downloads).
+local FS = {}
+do
+	local function fn(value) return typeof(value) == "function" and value or nil end
+	FS.readfile, FS.writefile, FS.isfile = fn(readfile), fn(writefile), fn(isfile)
+	FS.isfolder, FS.makefolder = fn(isfolder), fn(makefolder)
+	FS.listfiles, FS.delfile = fn(listfiles), fn(delfile)
+	FS.getcustomasset = fn(getcustomasset) or fn(getsynasset)
+	local requester = fn(request) or fn(http_request) or (typeof(syn) == "table" and fn(syn.request)) or nil
+	FS.httpget = function(url)
+		local ok, body = pcall(function() return game:HttpGet(url) end)
+		if ok and type(body) == "string" and body ~= "" then return body end
+		if requester then
+			local okRequest, response = pcall(requester, { Url = url, Method = "GET" })
+			if okRequest and type(response) == "table" and type(response.Body) == "string" and response.Body ~= "" then
+				return response.Body
+			end
+		end
+		local okAsync, text = pcall(HttpService.GetAsync, HttpService, url)
+		if okAsync and type(text) == "string" and text ~= "" then return text end
+		return nil
+	end
+end
 
 local INTER = "rbxassetid://12187365364"
 local Vec2, Dim2 = Vector2.new, UDim2.new
@@ -46,6 +71,21 @@ local Offset = UDim2.fromOffset
 local RGB = Color3.fromRGB
 local floor, round, abs = math.floor, math.round, math.abs
 local FULL = 99
+
+-- One folder per script (named after the Script option): <root>/configs, <root>/themes, <root>/stats, <root>/assets.
+local ROOT = "Blossom"
+local function ensureDir(path)
+	if typeof(FS.makefolder) ~= "function" or typeof(FS.isfolder) ~= "function" then return end
+	local built = ""
+	for part in string.gmatch(path, "[^/]+") do
+		built = built == "" and part or built .. "/" .. part
+		if not FS.isfolder(built) then pcall(FS.makefolder, built) end
+	end
+end
+local function configDir() return ROOT .. "/configs" end
+local function themeDir() return ROOT .. "/themes" end
+local function assetDir() return ROOT .. "/assets" end
+local function autoloadPath() return ROOT .. "/autoload.txt" end
 
 -- Spacing rule: Pad around every surface, Gap between stacked items. Sizes are even so centring stays on whole pixels.
 local Metrics = {
@@ -122,17 +162,17 @@ local ThemeOrder = { "Blossom", "Afterglow", "Frostbite", "Volt", "Obsidian", "S
 local BuiltInThemeJSON = {
 	{ "Necro", [[
 {
-    "Background": "1c1824",
-    "Tab": "16121d",
-    "Outline": "3a304a",
-    "Inline": "251f30",
-    "Text": "ece8f4",
-    "InactiveText": "827896",
-    "Accent": "78d6a0",
-    "Element": "221d2d",
-    "Gradient": "a8a6b0",
+    "Background": "17141f",
+    "Tab": "110e18",
+    "Outline": "352c45",
+    "Inline": "221c2e",
+    "Text": "eeeaf6",
+    "InactiveText": "8a7f9e",
+    "Accent": "9d6fe8",
+    "Element": "1d1828",
+    "Gradient": "b3a9c6",
     "Shadow": "000000",
-    "HoveredElement": "383048"
+    "HoveredElement": "342b46"
 }
 ]] },
 	{ "Crypt", [[
@@ -235,12 +275,12 @@ for index = #BuiltInThemeJSON, 1, -1 do
 	addThemeJSON(BuiltInThemeJSON[index][1], BuiltInThemeJSON[index][2], true)
 end
 
--- Blood Moon is the default theme and sits at the top of the list.
+-- Necro (palette taken from the logo) is the default theme and sits at the top of the list.
 do
-	local index = table.find(ThemeOrder, "Blood Moon")
+	local index = table.find(ThemeOrder, "Necro")
 	if index then
 		table.remove(ThemeOrder, index)
-		table.insert(ThemeOrder, 1, "Blood Moon")
+		table.insert(ThemeOrder, 1, "Necro")
 	end
 end
 local ThemeKeys = {
@@ -262,7 +302,7 @@ local Fonts = {
 local FontOrder = { "Inter", "Builder Sans", "Roboto", "Montserrat", "Source Sans Pro", "Ubuntu", "Nunito", "Arimo" }
 local WeightOrder = { "Regular", "Medium", "SemiBold", "Bold" }
 
-local Current = table.clone(Themes["Blood Moon"] or Themes.Blossom)
+local Current = table.clone(Themes["Necro"] or Themes["Blood Moon"] or Themes.Blossom)
 local Casing = "Normal"
 local FontFamily = INTER
 local BodyWeight = Enum.FontWeight.SemiBold
@@ -817,6 +857,7 @@ end
 local IconBase = {
 	"https://raw.githubusercontent.com/lucide-icons/lucide/main/icons/",
 	"https://cdn.jsdelivr.net/gh/lucide-icons/lucide@main/icons/",
+	"https://unpkg.com/lucide-static@latest/icons/",
 }
 local IconStroke = 2   -- Lucide's own stroke width on its 24 unit grid
 local IconAliases = {
@@ -827,7 +868,7 @@ local IconAliases = {
 local IconSVG = {
 	["blossom-resize"] = '<path d="M21 15l-6 6"/><path d="M21 8L8 21"/>',
 }
-local IconGeometry, IconPending = {}, {}
+local IconGeometry, IconPending, IconText, IconFailed = {}, {}, {}, {}
 
 -- Flattens one SVG path string into polylines ({ x1, y1, x2, y2, ... }) on the 24 unit grid.
 local function pathPolylines(d, out)
@@ -1044,32 +1085,38 @@ local function parseSVG(text)
 end
 
 local function httpGet(url)
-	local ok, body = pcall(function() return game:HttpGet(url) end)
-	if ok and type(body) == "string" then return body end
-	ok, body = pcall(HttpService.GetAsync, HttpService, url)
+	if type(FS.httpget) ~= "function" then return nil end
+	local ok, body = pcall(FS.httpget, url)
 	if ok and type(body) == "string" then return body end
 	return nil
 end
 
 local function iconSource(name)
 	if IconSVG[name] then return IconSVG[name] end
-	local path = "Blossom/icons/" .. name .. ".svg"
-	if typeof(isfile) == "function" and typeof(readfile) == "function" and isfile(path) then
-		local ok, text = pcall(readfile, path)
-		if ok and type(text) == "string" and string.find(text, "<svg", 1, true) then return text end
-	end
-	for _, base in IconBase do
-		local text = httpGet(base .. name .. ".svg")
-		if text and string.find(text, "<svg", 1, true) then
-			if typeof(writefile) == "function" then
-				if typeof(makefolder) == "function" then
-					pcall(makefolder, "Blossom")
-					pcall(makefolder, "Blossom/icons")
-				end
-				pcall(writefile, path, text)
-			end
+	if IconText[name] then return IconText[name] end
+	local path = assetDir() .. "/icons/" .. name .. ".svg"
+	if typeof(FS.isfile) == "function" and typeof(FS.readfile) == "function" and FS.isfile(path) then
+		local ok, text = pcall(FS.readfile, path)
+		if ok and type(text) == "string" and string.find(text, "<svg", 1, true) then
+			IconText[name] = text
 			return text
 		end
+	end
+	for attempt = 1, 2 do
+		for _, base in IconBase do
+			local text = httpGet(base .. name .. ".svg")
+			if text and string.find(text, "<svg", 1, true) then
+				IconText[name] = text
+				if typeof(FS.writefile) == "function" then
+					if typeof(FS.makefolder) == "function" then
+						pcall(ensureDir, assetDir() .. "/icons")
+					end
+					pcall(FS.writefile, path, text)
+				end
+				return text
+			end
+		end
+		if attempt == 1 then task.wait(0.4) end
 	end
 	return nil
 end
@@ -1078,14 +1125,21 @@ end
 local function loadIcon(name, callback)
 	local ready = IconGeometry[name]
 	if ready then callback(ready) return end
+	-- a failed download is not remembered for good: it is retried after a short pause
+	if IconFailed[name] and os.clock() - IconFailed[name] < 20 then callback({}) return end
 	local waiting = IconPending[name]
 	if waiting then table.insert(waiting, callback) return end
 	IconPending[name] = { callback }
 	task.spawn(function()
 		local text = string.match(name, "^[%w%-_]+$") and iconSource(name)
 		local polylines = text and parseSVG(text) or {}
-		if #polylines == 0 then warn("[Blossom] icon not found: " .. name) end
-		IconGeometry[name] = polylines
+		if #polylines == 0 then
+			IconFailed[name] = os.clock()
+			warn("[Blossom] icon not found: " .. name .. (FS.httpget and "" or " (downloads are off: Blossom.FS.httpget is nil)"))
+		else
+			IconFailed[name] = nil
+			IconGeometry[name] = polylines
+		end
 		local list = IconPending[name]
 		IconPending[name] = nil
 		for _, fn in list do fn(polylines) end
@@ -3489,24 +3543,9 @@ function Window:SetVisible(visible)
 	if self.Visible == visible then return end
 	self.Visible = visible
 	self:CloseFloating()
-	local scale, holder = self.OpenScale, self.Holder
-	-- Open/close grows and shrinks the window from its centre with one UIScale (cheap, no per-instance fading).
-	-- The UIScale is removed once the window is at rest so text stays crisp.
-	if visible then
-		self.ModalButton.Visible = true
-		if not holder.Visible then snap(scale, "Scale", 0.1) end
-		scale.Parent = holder
-		holder.Visible = true
-		animate(scale, "Scale", 1, "Settle", { Done = function()
-			if self.Visible then scale.Parent = nil end
-		end })
-	else
-		self.ModalButton.Visible = false
-		scale.Parent = holder
-		animate(scale, "Scale", 0.1, "Smooth", { Done = function()
-			if not self.Visible then holder.Visible = false end
-		end })
-	end
+	-- No open/close animation: the window appears and disappears instantly.
+	self.ModalButton.Visible = visible
+	self.Holder.Visible = visible
 end
 
 function Window:Toggle()
@@ -3514,7 +3553,7 @@ function Window:Toggle()
 end
 
 local ConfigMemory = {}
-local function configPath(name) return "Blossom/" .. name .. ".json" end
+local function configPath(name) return configDir() .. "/" .. name .. ".json" end
 
 local function jsonKeyLess(a, b)
 	local ua, ub = string.sub(a, 1, 1) == "_", string.sub(b, 1, 1) == "_"
@@ -3654,8 +3693,8 @@ end
 
 function Window:ListConfigs()
 	local names = {}
-	if typeof(listfiles) == "function" and typeof(isfolder) == "function" and isfolder("Blossom") then
-		for _, path in listfiles("Blossom") do
+	if typeof(FS.listfiles) == "function" and typeof(FS.isfolder) == "function" and FS.isfolder(configDir()) then
+		for _, path in FS.listfiles(configDir()) do
 			local name = string.match(path, "([^/\\]+)%.json$")
 			if name then table.insert(names, name) end
 		end
@@ -3677,15 +3716,15 @@ function Window:SearchConfigs(query)
 end
 
 function Window:GetConfigText(name)
-	if typeof(readfile) == "function" and typeof(isfile) == "function" and isfile(configPath(name)) then return readfile(configPath(name)) end
+	if typeof(FS.readfile) == "function" and typeof(FS.isfile) == "function" and FS.isfile(configPath(name)) then return FS.readfile(configPath(name)) end
 	return ConfigMemory[name]
 end
 
 function Window:SaveConfig(name)
 	local json = self:_serialize()
-	if typeof(writefile) == "function" then
-		if typeof(isfolder) == "function" and not isfolder("Blossom") then makefolder("Blossom") end
-		writefile(configPath(name), json)
+	if typeof(FS.writefile) == "function" then
+		ensureDir(configDir())
+		FS.writefile(configPath(name), json)
 	else
 		ConfigMemory[name] = json
 	end
@@ -3698,13 +3737,12 @@ function Window:LoadConfig(name)
 end
 
 function Window:DeleteConfig(name)
-	if typeof(delfile) == "function" and typeof(isfile) == "function" and isfile(configPath(name)) then
-		delfile(configPath(name))
+	if typeof(FS.delfile) == "function" and typeof(FS.isfile) == "function" and FS.isfile(configPath(name)) then
+		FS.delfile(configPath(name))
 	end
 	ConfigMemory[name] = nil
 end
 
-local THEME_DIR = "Blossom/Themes"
 local ThemeMemory, UserThemes = {}, {}
 
 local function cleanName(text)
@@ -3713,8 +3751,8 @@ end
 
 function Window:ListThemes()
 	local names = {}
-	if typeof(listfiles) == "function" and typeof(isfolder) == "function" and isfolder(THEME_DIR) then
-		for _, path in listfiles(THEME_DIR) do
+	if typeof(FS.listfiles) == "function" and typeof(FS.isfolder) == "function" and FS.isfolder(themeDir()) then
+		for _, path in FS.listfiles(themeDir()) do
 			local name = string.match(path, "([^/\\]+)%.json$")
 			if name then table.insert(names, name) end
 		end
@@ -3729,12 +3767,9 @@ function Window:SaveTheme(name)
 	local data = {}
 	for key, color in Current do data[key] = color:ToHex() end
 	local json = HttpService:JSONEncode(data)
-	if typeof(writefile) == "function" then
-		if typeof(isfolder) == "function" then
-			if not isfolder("Blossom") then makefolder("Blossom") end
-			if not isfolder(THEME_DIR) then makefolder(THEME_DIR) end
-		end
-		writefile(THEME_DIR .. "/" .. name .. ".json", json)
+	if typeof(FS.writefile) == "function" then
+		ensureDir(themeDir())
+		FS.writefile(themeDir() .. "/" .. name .. ".json", json)
 	else
 		ThemeMemory[name] = json
 	end
@@ -3798,9 +3833,9 @@ end
 
 -- apply = false only registers the theme so it shows up in the Theme list.
 function Window:LoadTheme(name, apply)
-	local path, json = THEME_DIR .. "/" .. name .. ".json", nil
-	if typeof(readfile) == "function" and typeof(isfile) == "function" and isfile(path) then
-		json = readfile(path)
+	local path, json = themeDir() .. "/" .. name .. ".json", nil
+	if typeof(FS.readfile) == "function" and typeof(FS.isfile) == "function" and FS.isfile(path) then
+		json = FS.readfile(path)
 	else
 		json = ThemeMemory[name]
 	end
@@ -3817,8 +3852,8 @@ function Window:LoadTheme(name, apply)
 end
 
 function Window:DeleteTheme(name)
-	local path = THEME_DIR .. "/" .. name .. ".json"
-	if typeof(delfile) == "function" and typeof(isfile) == "function" and isfile(path) then delfile(path) end
+	local path = themeDir() .. "/" .. name .. ".json"
+	if typeof(FS.delfile) == "function" and typeof(FS.isfile) == "function" and FS.isfile(path) then FS.delfile(path) end
 	ThemeMemory[name] = nil
 	if UserThemes[name] then
 		UserThemes[name], Themes[name] = nil, nil
@@ -3827,24 +3862,23 @@ function Window:DeleteTheme(name)
 	end
 end
 
-local AUTOLOAD_PATH = "Blossom/autoload.txt"
 local AutoloadMemory
 
 local function readAutoload()
-	if typeof(readfile) == "function" and typeof(isfile) == "function" then
-		return isfile(AUTOLOAD_PATH) and readfile(AUTOLOAD_PATH) or nil
+	if typeof(FS.readfile) == "function" and typeof(FS.isfile) == "function" then
+		return FS.isfile(autoloadPath()) and FS.readfile(autoloadPath()) or nil
 	end
 	return AutoloadMemory
 end
 
 local function writeAutoload(name)
-	if typeof(writefile) ~= "function" then
+	if typeof(FS.writefile) ~= "function" then
 		AutoloadMemory = name
 	elseif name then
-		if typeof(isfolder) == "function" and not isfolder("Blossom") then makefolder("Blossom") end
-		writefile(AUTOLOAD_PATH, name)
-	elseif typeof(delfile) == "function" and isfile(AUTOLOAD_PATH) then
-		delfile(AUTOLOAD_PATH)
+		ensureDir(ROOT)
+		FS.writefile(autoloadPath(), name)
+	elseif typeof(FS.delfile) == "function" and FS.isfile(autoloadPath()) then
+		FS.delfile(autoloadPath())
 	end
 end
 
@@ -4032,9 +4066,13 @@ function Window:BuildSettings(tab)
 	end })
 
 	if saved then
-		task.defer(function()
-			if self:LoadConfig(saved) then self:Notify(('Autoloaded "%s".'):format(saved)) end
-		end)
+		if self.Revealed then
+			task.defer(function()
+				if self:LoadConfig(saved) then self:Notify(('Autoloaded "%s".'):format(saved)) end
+			end)
+		else
+			self.PendingAutoload = saved -- applied once the menu is complete (Window:Finish)
+		end
 	end
 end
 
@@ -4223,6 +4261,7 @@ function Window:Destroy()
 	end
 	if Focus == self then Focus = nil end
 	if ScreenRef == self.Screen then ScreenRef = nil end
+	if self.Splash then self.Splash.Destroy() end
 	self.Screen:Destroy()
 	if self.DragScreen then self.DragScreen:Destroy() end
 	for _, list in { self.Tabs, self.Sections, self.Extras } do
@@ -4233,7 +4272,190 @@ function Window:Destroy()
 	setmetatable(self, DeadMeta)
 end
 
-local Blossom = { Themes = Themes, ThemeOrder = ThemeOrder, Metrics = Metrics, Fonts = Fonts, AddThemeJSON = function(name, json, front) return addThemeJSON(name, json, front) end, GetThemeColor = function(key) return Current[key] end }
+local DEFAULT_LOGO_URL = "https://raw.githubusercontent.com/xolylol/Blossom/main/chroma-5226887930251519715.png"
+
+-- Accepts an asset id (number / "123" / "rbxassetid://123"), an http(s) image URL (downloaded once into <root>/assets)
+-- or a file name already in <root>/assets. Calls back with something an ImageLabel can show.
+local function resolveImage(value, callback)
+	if type(value) == "number" then callback("rbxassetid://" .. value) return end
+	if type(value) ~= "string" or value == "" then return end
+	if string.match(value, "^rbxasset") then callback(value) return end
+	if string.match(value, "^%d+$") then callback("rbxassetid://" .. value) return end
+	local getAsset = FS.getcustomasset or FS.getsynasset
+	if typeof(getAsset) ~= "function" or typeof(FS.isfile) ~= "function" then return end
+	task.spawn(function()
+		local path
+		if string.match(value, "^https?://") then
+			local file = string.gsub(string.match(value, "([^/]+)$") or "logo.png", "[^%w%.%-_]", "")
+			path = assetDir() .. "/" .. file
+			if not FS.isfile(path) then
+				if typeof(FS.writefile) ~= "function" then return end
+				local body = httpGet(value)
+				if not body then body = httpGet(value) end
+				if not body or #body < 100 or (string.sub(body, 2, 4) ~= "PNG" and string.sub(body, 1, 2) ~= "\255\216") then return end
+				ensureDir(assetDir())
+				pcall(FS.writefile, path, body)
+			end
+		else
+			path = string.find(value, "/", 1, true) and value or assetDir() .. "/" .. value
+		end
+		if not FS.isfile(path) then
+			warn("[Blossom] logo could not be loaded: " .. tostring(value))
+			return
+		end
+		for _ = 1, 4 do
+			local ok, asset = pcall(getAsset, path)
+			if ok and asset and asset ~= "" then callback(asset) return end
+			task.wait(0.25)
+		end
+		warn("[Blossom] logo file exists but getcustomasset failed: " .. path)
+	end)
+end
+
+-- Full-screen intro (text only): blur + dim, then every letter plays the same animation one after another
+-- (rises from below, grows to full size and fades in), an accent line draws under the word, then everything fades out.
+local function createSplash(win, options)
+	if options.Splash == false then return nil end
+	local Lighting = game:GetService("Lighting")
+	local TextService = game:GetService("TextService")
+	local splash = { Started = os.clock(), IntroDone = false }
+	local hold = options.SplashHold or 1
+	local scale = options.SplashScale or 3
+	local accent = Current.Accent
+	local light = accent:Lerp(Color3.new(1, 1, 1), 0.3)
+	local dark = accent:Lerp(Color3.new(0, 0, 0), 0.4)
+	local text = tostring(options.SplashText or win.Title or "Blossom")
+	local FONT, CELL_H, STAGGER = Enum.Font.GothamBold, 100, 0.07
+	local ease = Enum.EasingStyle.Quint
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name, gui.ResetOnSpawn, gui.IgnoreGuiInset = "BlossomSplash", false, true
+	gui.ZIndexBehavior, gui.DisplayOrder = Enum.ZIndexBehavior.Global, 10000
+	guiParent(gui)
+	splash.Gui = gui
+
+	local blur = Instance.new("BlurEffect")
+	blur.Name, blur.Size, blur.Parent = "BlossomSplashBlur", 0, Lighting
+	local dim = Instance.new("Frame")
+	dim.BackgroundColor3, dim.BackgroundTransparency, dim.BorderSizePixel = Color3.new(0, 0, 0), 1, 0
+	dim.Size, dim.Parent = UDim2.fromScale(1, 1), gui
+
+	-- widths are measured up front, so the word has a fixed size and every slot is known before the first frame
+	local widths, total = {}, 0
+	for index = 1, #text do
+		local char = string.sub(text, index, index)
+		local bounds = TextService:GetTextSize(char == " " and "i" or char, 50, FONT, Vector2.new(1000, 1000))
+		widths[index] = math.ceil((bounds.X + 3) * scale)
+		total += widths[index]
+	end
+
+	local word = Instance.new("Frame")
+	word.BackgroundTransparency, word.AnchorPoint, word.Position = 1, Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
+	word.Size, word.Parent = UDim2.fromOffset(total, CELL_H), gui
+	local wordList = Instance.new("UIListLayout")
+	wordList.FillDirection, wordList.VerticalAlignment, wordList.SortOrder = Enum.FillDirection.Horizontal, Enum.VerticalAlignment.Center, Enum.SortOrder.LayoutOrder
+	wordList.Parent = word
+
+	local function paint(label)
+		local gradient = Instance.new("UIGradient")
+		gradient.Color, gradient.Rotation, gradient.Parent = ColorSequence.new(light, dark), 88, label
+	end
+
+	local letters, cells, scales = {}, {}, {}
+	for index = 1, #text do
+		local char = string.sub(text, index, index)
+		local cell = Instance.new("Frame")
+		cell.BackgroundTransparency, cell.LayoutOrder, cell.Size, cell.Parent = 1, index, UDim2.fromOffset(widths[index], CELL_H), word
+		local label = Instance.new("TextLabel")
+		label.BackgroundTransparency, label.Text, label.Font, label.TextSize = 1, char, FONT, 50
+		label.TextColor3, label.TextTransparency, label.AnchorPoint = Color3.new(1, 1, 1), 1, Vector2.new(0.5, 0.5)
+		label.Size, label.Position, label.Parent = UDim2.fromOffset(widths[index] / scale + 60, 50), UDim2.new(0.5, 0, 0.5, 18), cell
+		local uiScale = Instance.new("UIScale")
+		uiScale.Scale, uiScale.Parent = scale * 1.15, label
+		paint(label)
+		letters[index], cells[index], scales[index] = label, cell, uiScale
+	end
+
+	-- accent line under the word: draws out from the middle and fades at both ends
+	local line = Instance.new("Frame")
+	line.BackgroundColor3, line.BackgroundTransparency, line.BorderSizePixel = accent, 1, 0
+	line.AnchorPoint, line.Position, line.Size = Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, math.floor(scale * 36)), UDim2.fromOffset(0, 2)
+	line.Parent = gui
+	local lineGradient = Instance.new("UIGradient")
+	lineGradient.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1) })
+	lineGradient.Parent = line
+
+	task.spawn(function()
+		TweenService:Create(blur, TweenInfo.new(1, ease), { Size = 30 }):Play()
+		local fade = TweenService:Create(dim, TweenInfo.new(0.5, ease), { BackgroundTransparency = 0.5 })
+		fade:Play()
+		fade.Completed:Wait()
+		task.wait(0.15)
+		if splash.Gone then return end
+
+		-- every letter plays the same animation, just delayed
+		for index = 1, #letters do
+			task.delay((index - 1) * STAGGER, function()
+				if splash.Gone then return end
+				local info = TweenInfo.new(0.7, ease)
+				TweenService:Create(letters[index], info, { Position = UDim2.new(0.5, 0, 0.5, 0), TextTransparency = 0 }):Play()
+				TweenService:Create(scales[index], info, { Scale = scale }):Play()
+			end)
+		end
+		TweenService:Create(line, TweenInfo.new(0.9, ease), { Size = UDim2.fromOffset(total, 2), BackgroundTransparency = 0.15 }):Play()
+		task.wait(0.7 + (#letters - 1) * STAGGER + hold)
+		splash.IntroDone = true
+	end)
+
+	function splash.SetLogo() end -- the intro is text only
+	function splash.WaitMin()
+		while not splash.IntroDone and not splash.Gone do task.wait() end
+	end
+	function splash.Destroy()
+		if splash.Gone then return end
+		splash.Gone = true
+		pcall(function() gui:Destroy() end)
+		pcall(function() blur:Destroy() end)
+	end
+	function splash.Close()
+		if splash.Gone then return end
+		local outro = TweenInfo.new(0.9, ease)
+		for index = 1, #letters do TweenService:Create(letters[index], outro, { TextTransparency = 1 }):Play() end
+		TweenService:Create(line, outro, { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(dim, outro, { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(blur, outro, { Size = 0 }):Play()
+		task.delay(0.95, splash.Destroy)
+	end
+	return splash
+end
+
+-- Call once the whole menu is built: the window (and the autoloaded config) appear complete in one go.
+function Window:Finish()
+	self.Finished = true
+end
+
+function Window:SetLogo(value)
+	resolveImage(value, function(asset) self:_applyLogo(asset) end)
+end
+
+function Window:_applyLogo(asset)
+	self.LogoAsset = asset
+	if self.Splash then self.Splash.SetLogo(asset) end
+	local sidebar = self.Sidebar
+	if not sidebar or not sidebar.Parent then return end
+	if self.SideLogo then self.SideLogo:Destroy() end
+	if self.SideLogoIcon then self.SideLogoIcon.Root.Visible = false end
+	local image = Instance.new("ImageLabel")
+	image.Name, image.BackgroundTransparency, image.BorderSizePixel = "Logo", 1, 0
+	image.Image, image.ScaleType = asset, Enum.ScaleType.Fit
+	image.ImageTransparency = 1
+	image.Position, image.Size = Offset(12, 8), Offset(36, 36)
+	image.Parent = sidebar
+	TweenService:Create(image, TweenInfo.new(0.45, Enum.EasingStyle.Quint), { ImageTransparency = 0 }):Play()
+	self.SideLogo = image
+end
+
+local Blossom = { FS = FS, Themes = Themes, ThemeOrder = ThemeOrder, Metrics = Metrics, Fonts = Fonts, AddThemeJSON = function(name, json, front) return addThemeJSON(name, json, front) end, GetThemeColor = function(key) return Current[key] end }
 
 local LastWindow
 
@@ -4246,6 +4468,12 @@ function Blossom.new(options)
 		for key, value in Themes[options.Theme] do Current[key] = value end
 	end
 	if options.Font then FontFamily = Fonts[options.Font] or options.Font end
+	do
+		local folder = tostring(options.Folder or options.Script or options.Title or "Blossom")
+		folder = string.gsub(folder, "%.luau?$", "")
+		folder = string.gsub(folder, '[\\/:*?"<>|]', "")
+		ROOT = folder ~= "" and folder or "Blossom"
+	end
 	if options.IconBase then IconBase = type(options.IconBase) == "table" and options.IconBase or { options.IconBase } end
 	if options.IconStroke then IconStroke = options.IconStroke end
 	local minSize = options.MinSize or Vec2(Metrics.MinWindowW, Metrics.MinWindowH)
@@ -4268,7 +4496,7 @@ function Blossom.new(options)
 		ThemeRows = {}, HotkeyEntries = {}, HotkeyOrder = {}, NotifyStack = {}, Connections = {}, Moved = {}, PendingThemeKeys = {}, Options = {}, Toggles = {}, UnloadCallbacks = {},
 		ThemeClock = 0, SidebarY = Metrics.FirstCategory, SidebarHasTabs = false, SidebarAfterCategory = false,
 		DPI = 1, ScaleTargets = {}, BaseMinSize = minSize,
-		Visible = true, HideUnload = options.HideUnload == true, ThemeName = options.Theme or (Themes["Blood Moon"] and "Blood Moon" or "Blossom"), MenuKey = options.MenuKey or Enum.KeyCode.RightShift,
+		Visible = true, HideUnload = options.HideUnload == true, ThemeName = options.Theme or (Themes["Necro"] and "Necro" or "Blossom"), MenuKey = options.MenuKey or Enum.KeyCode.RightShift,
 		LastPopupTime = 0, DropdownClosedAt = 0, PopupStack = {},
 		Extras = {}, OverlayState = {}, OverlayFaders = {}, OverlayWanted = {},
 		HotkeyOnlyAssigned = options.HotkeyOnlyAssigned == true, HotkeyOnlyEnabled = options.HotkeyOnlyEnabled == true,
@@ -4303,8 +4531,9 @@ function Blossom.new(options)
 
 	local sidebar = new("Frame", { Size = Dim2(0, Metrics.SidebarW, 1, 0) }, root)
 	win.Sidebar = sidebar
-	makeIcon(sidebar, "logo", 20, "Accent", "Background", { Position = Offset(Metrics.Pad * 2, 15) })
-	label(sidebar, { Text = win.Title, TextSize = 16, Weight = Enum.FontWeight.Bold, X = 51, Y = 11, RowH = 28, W = 85 })
+	-- Corner brand: logo (36px) and title (18px) sit on the same centre line, 26px from the top.
+	win.SideLogoIcon = makeIcon(sidebar, "logo", 28, "Accent", "Background", { Position = Offset(16, 12) })
+	label(sidebar, { Text = win.Title, TextSize = 18, Weight = Enum.FontWeight.Bold, X = 56, Y = 12, RowH = 28, W = 78 })
 	win.Indicator = new("Frame", { Bg = "Inline", Size = Offset(Metrics.TabW - 2, Metrics.TabH - 2), Radius = Metrics.PillRadius, Border = "Outline", Visible = false }, sidebar)
 	local searchButton = new("TextButton", {
 		Position = Dim2(0, Metrics.Pad + 1, 1, -(Metrics.Pad + Metrics.SearchH) + 1), Size = Offset(Metrics.TabW - 2, Metrics.SearchH - 2), Radius = Metrics.PillRadius, Border = "Outline", BackgroundTransparency = 0,
@@ -4440,15 +4669,33 @@ function Blossom.new(options)
 
 	holder.Visible, win.Visible = false, false
 	win.Watermark.Visible, win.Hotkeys.Visible = false, false
+
+	-- Splash + logo (options.Logo: asset id, image URL or file in <root>/assets; false = no logo).
+	win.Splash = createSplash(win, options)
+	local logoValue = options.Logo
+	if logoValue == nil then logoValue = DEFAULT_LOGO_URL end
+	if logoValue then win:SetLogo(logoValue) end
+
 	task.defer(function()
-		-- Hold the window back until every icon is downloaded and drawn, so it appears complete in one go.
+		-- Hold the window back until every icon is drawn and, with WaitForFinish, until Window:Finish() was called,
+		-- so it appears complete in one go instead of half now and half later.
 		local started = os.clock()
-		repeat task.wait() until next(IconPending) == nil or os.clock() - started > (options.LoadTimeout or 30)
+		local limit = options.LoadTimeout or (options.WaitForFinish and 60 or 30)
+		repeat task.wait() until (next(IconPending) == nil and (not options.WaitForFinish or win.Finished)) or os.clock() - started > limit
 		task.wait()
-		if win.Screen.Parent == nil then return end
+		if win.Destroyed or win.Screen.Parent == nil then return end
+		if win.Splash then win.Splash.WaitMin() end
+		if win.Destroyed or win.Screen.Parent == nil then return end
 		win:SetVisible(true)
 		win.OverlayReady = true
+		win.Revealed = true
 		for _, frame in { win.Watermark, win.Hotkeys } do win:_fadeOverlay(frame, win.OverlayWanted[frame] ~= false) end
+		if win.Splash then win.Splash.Close() end
+		local pending = win.PendingAutoload
+		if pending then
+			win.PendingAutoload = nil
+			if win:LoadConfig(pending) then win:Notify(('Autoloaded "%s".'):format(pending)) end
+		end
 	end)
 
 	return win

@@ -4079,7 +4079,15 @@ end
 function Window:_buildWatermark(options)
 	local player = Players.LocalPlayer
 	local frame = new("Frame", { Bg = "Background", Size = Offset(298, 28), Radius = Metrics.FloatRadius, Border = "Outline", Active = true }, self.Screen)
-	makeIcon(frame, "logo", 16, "Accent", "Background", { Position = Offset(8, 6) })
+	local watermarkLogo = Instance.new("ImageLabel")
+	watermarkLogo.Name = "WatermarkLogo"
+	watermarkLogo.BackgroundTransparency = 1
+	watermarkLogo.BorderSizePixel = 0
+	watermarkLogo.Position = Offset(8, 6)
+	watermarkLogo.Size = Offset(16, 16)
+	watermarkLogo.ScaleType = Enum.ScaleType.Fit
+	watermarkLogo.Parent = frame
+	self.WatermarkLogo = watermarkLogo
 	self.Watermark = frame
 	local show, order, parts, layout = {}, {}, {}
 	for _, key in WatermarkDefaults do show[key] = true end
@@ -4441,6 +4449,9 @@ end
 function Window:_applyLogo(asset)
 	self.LogoAsset = asset
 	if self.Splash then self.Splash.SetLogo(asset) end
+	if self.WatermarkLogo and self.WatermarkLogo.Parent then
+		self.WatermarkLogo.Image = asset
+	end
 	local sidebar = self.Sidebar
 	if not sidebar or not sidebar.Parent then return end
 	if self.SideLogo then self.SideLogo:Destroy() end

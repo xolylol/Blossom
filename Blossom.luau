@@ -235,6 +235,21 @@ local BuiltInThemeJSON = {
     "HoveredElement": "463038"
 }
 ]] },
+	{ "Pastel Ash", [[
+{
+    "Outline": "3e3947",
+    "Shadow": "000000",
+    "Text": "f3eff7",
+    "Inline": "292630",
+    "HoveredElement": "494354",
+    "Element": "24212b",
+    "Tab": "18161f",
+    "Background": "1e1b26",
+    "Gradient": "bdb2c9",
+    "InactiveText": "91889e",
+    "Accent": "c9a0dc"
+}
+]] },
 }
 
 local function themeFromJSON(json)

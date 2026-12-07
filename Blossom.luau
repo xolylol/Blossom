@@ -23,7 +23,7 @@
 	            (also Blossom.Toggles / Blossom.Options), object:OnChanged(fn), object:SetValue(v), Window:OnUnload(fn).
 
 	Notifications (configured by the script author, in code):
-		Blossom.new({ Notify = { Side = "Right", Vertical = "Top", Sound = "rbxasset://sounds/electronicpingshort.wav" } })
+		Blossom.new({ Notify = { Side = "Right", Vertical = "Top", Sound = "rbxassetid://139452805868562" } })
 		Window:SetNotify({ ProgressStyle = "Inset", Duration = 5 })      -- change any setting later
 		Window:Notify("Preset applied")                                  -- default type: success
 		Window:Notify("Could not load", "error")                         -- success, error, warning, info
@@ -2773,7 +2773,9 @@ local NotifyDefaults = {
 	Logo = true,
 	Progress = true, ProgressStyle = "Flush", ProgressEdge = "Bottom", ProgressMode = "Shrink", ProgressHeight = 2,
 	ProgressColor = nil, -- nil = the type colour
-	Sound = false, Volume = 0.5, Pitch = 1,
+	Sound = "rbxassetid://139452805868562", Volume = 0.5, Pitch = 1,
+	Enabled = true, SoundEnabled = true,
+	Muted = nil, -- { [type name] = true } hides that type
 }
 
 local NotifyTypes = {
@@ -2854,6 +2856,11 @@ function Window:Notify(options, kind)
 	local settings = self.NotifySettings
 	local typeName = string.lower(kind or options.Type or "success")
 	local definition = self.NotifyTypes[typeName] or self.NotifyTypes.success
+
+	-- Force (the test button) skips the user's filters
+	if not options.Force and (not settings.Enabled or (settings.Muted and settings.Muted[typeName])) then
+		return { Gone = true, Dismiss = function() end, SetText = function() end }
+	end
 
 	-- call > type > window settings
 	local function pick(key)
@@ -2962,7 +2969,7 @@ function Window:Notify(options, kind)
 		bar.Size = grow and empty or full
 		TweenService:Create(bar, TweenInfo.new(duration, Enum.EasingStyle.Linear), { Size = grow and full or empty }):Play()
 	end
-	playSound(pick("Sound"), pick("Volume"), pick("Pitch"))
+	if settings.SoundEnabled then playSound(pick("Sound"), pick("Volume"), pick("Pitch")) end
 
 	while #self.NotifyStack > math.max(1, settings.Max) do
 		self.NotifyStack[#self.NotifyStack].Dismiss()
@@ -4182,6 +4189,36 @@ function Window:BuildSettings(tab)
 	autoloadList = autoload:Dropdown({ Name = "Config", Options = self:ListConfigs(), Default = saved, Empty = "No configs yet", NoSave = true, Callback = function(value)
 		autoloadName = value
 		storeAutoload()
+	end })
+
+	local notify = self.NotifySettings
+	local notifications = tab:Section({ Name = "Notifications", Icon = "bell", Side = 2 })
+	notifications:Toggle({ Name = "Enabled", Default = notify.Enabled, Callback = function(value) notify.Enabled = value end })
+	local typeOptions = { "Success", "Error", "Warning", "Info" }
+	local shownTypes = {}
+	for _, option in typeOptions do
+		if not (notify.Muted and notify.Muted[string.lower(option)]) then table.insert(shownTypes, option) end
+	end
+	notifications:Dropdown({ Name = "Event Notifications", Options = typeOptions, Default = shownTypes, Multi = true, Callback = function(set)
+		local muted = {}
+		for _, option in typeOptions do
+			if not set[option] then muted[string.lower(option)] = true end
+		end
+		notify.Muted = muted
+	end })
+	notifications:Dropdown({ Name = "Notification Side", Options = { "Left", "Right" }, Default = notify.Side, Callback = function(value) self:SetNotify({ Side = value }) end })
+	notifications:Dropdown({ Name = "Position", Options = { "Top", "Bottom" }, Default = notify.Vertical, Callback = function(value) self:SetNotify({ Vertical = value }) end })
+	notifications:Slider({ Name = "Duration", Min = 1, Max = 10, Decimals = 1, Default = notify.Duration, Suffix = "s", Callback = function(value) notify.Duration = value end })
+	notifications:Toggle({ Name = "Sound", Default = notify.SoundEnabled and notify.Sound ~= false, Callback = function(value)
+		notify.SoundEnabled = value
+		if value and not notify.Sound then notify.Sound = NotifyDefaults.Sound end
+	end })
+	notifications:Textbox({ Name = "Sound ID", Placeholder = "Sound ID", Default = tostring(notify.Sound or NotifyDefaults.Sound), Callback = function(value)
+		notify.Sound = value ~= "" and value or NotifyDefaults.Sound
+	end })
+	notifications:Slider({ Name = "Volume", Min = 0, Max = 100, Default = notify.Volume * 100, Suffix = "%", Callback = function(value) notify.Volume = value / 100 end })
+	notifications:Button({ Name = "Test Notification", Callback = function()
+		self:Notify({ Text = "This is a test notification.", Type = "info", Force = true })
 	end })
 
 	local theming = tab:Section({ Name = "Theming", Icon = "cube", Side = 2 })

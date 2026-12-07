@@ -2775,7 +2775,6 @@ local NotifyDefaults = {
 	ProgressColor = nil, -- nil = the type colour
 	Sound = "rbxassetid://139452805868562", Volume = 0.5, Pitch = 1,
 	Enabled = true, SoundEnabled = true,
-	Muted = nil, -- { [type name] = true } hides that type
 }
 
 local NotifyTypes = {
@@ -2857,8 +2856,8 @@ function Window:Notify(options, kind)
 	local typeName = string.lower(kind or options.Type or "success")
 	local definition = self.NotifyTypes[typeName] or self.NotifyTypes.success
 
-	-- Force (the test button) skips the user's filters
-	if not options.Force and (not settings.Enabled or (settings.Muted and settings.Muted[typeName])) then
+	-- Force (the test button) shows even when disabled
+	if not options.Force and not settings.Enabled then
 		return { Gone = true, Dismiss = function() end, SetText = function() end }
 	end
 
@@ -4194,19 +4193,7 @@ function Window:BuildSettings(tab)
 	local notify = self.NotifySettings
 	local notifications = tab:Section({ Name = "Notifications", Icon = "bell", Side = 2 })
 	notifications:Toggle({ Name = "Enabled", Default = notify.Enabled, Callback = function(value) notify.Enabled = value end })
-	local typeOptions = { "Success", "Error", "Warning", "Info" }
-	local shownTypes = {}
-	for _, option in typeOptions do
-		if not (notify.Muted and notify.Muted[string.lower(option)]) then table.insert(shownTypes, option) end
-	end
-	notifications:Dropdown({ Name = "Event Notifications", Options = typeOptions, Default = shownTypes, Multi = true, Callback = function(set)
-		local muted = {}
-		for _, option in typeOptions do
-			if not set[option] then muted[string.lower(option)] = true end
-		end
-		notify.Muted = muted
-	end })
-	notifications:Dropdown({ Name = "Notification Side", Options = { "Left", "Right" }, Default = notify.Side, Callback = function(value) self:SetNotify({ Side = value }) end })
+	notifications:Dropdown({ Name = "Side", Options = { "Left", "Right" }, Default = notify.Side, Callback = function(value) self:SetNotify({ Side = value }) end })
 	notifications:Dropdown({ Name = "Position", Options = { "Top", "Bottom" }, Default = notify.Vertical, Callback = function(value) self:SetNotify({ Vertical = value }) end })
 	notifications:Slider({ Name = "Duration", Min = 1, Max = 10, Decimals = 1, Default = notify.Duration, Suffix = "s", Callback = function(value) notify.Duration = value end })
 	notifications:Toggle({ Name = "Sound", Default = notify.SoundEnabled and notify.Sound ~= false, Callback = function(value)
